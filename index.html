@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <title>大模型存储需求计算器</title>
+  <style>
+    /* ── CICC Color Tokens ───────────────────────────────────────────────── */
+    :root {
+      /* Core brand */
+      --primary:      rgb(155, 53, 25);   /* CICC brick red — primary actions */
+      --primary-dk:   rgb(115, 30,  0);   /* deep brick — header dark end */
+      --primary-lt:   rgb(253,247,242);   /* very light tint */
+      --primary-bd:   rgb(229,185,173);   /* blush border */
+
+      /* Surfaces */
+      --bg:           rgb(246,241,234);   /* warm off-white page background */
+      --card:         #ffffff;
+      --border:       rgb(222,201,172);   /* light warm tan */
+
+      /* Typography */
+      --text:         rgb(35, 20, 10);    /* very dark warm brown */
+      --muted:        rgb(128,108, 90);   /* warm grey-brown */
+
+      /* Chart palette (from template) */
+      --chart-tan:    rgb(203,170,123);
+      --chart-grey:   rgb(190,192,194);
+      --chart-terra:  rgb(199,103, 75);   /* terracotta */
+      --chart-amber:  rgb(231,177,126);
+      --chart-gold:   rgb(189,140, 70);   /* from 线条色 */
+
+      /* DRAM result box — brick/terracotta family */
+      --dram-bg1:     rgb(252,238,228);
+      --dram-bg2:     rgb(244,218,202);
+      --dram-bd:      rgb(199,103, 75);
+      --dram-text:    rgb(115, 30,  0);
+      --dram-mid:     rgb(155, 53, 25);
+
+      /* SSD result box — amber/tan family */
+      --ssd-bg1:      rgb(251,243,224);
+      --ssd-bg2:      rgb(238,220,184);
+      --ssd-bd:       rgb(189,140, 70);
+      --ssd-text:     rgb(115, 80, 25);
+      --ssd-mid:      rgb( 95, 65, 20);
+
+      /* Misc */
+      --radius:   12px;
+      --shadow:   0 1px 4px rgba(80,30,0,.10), 0 1px 2px rgba(80,30,0,.06);
+    }
+
+    /* ── Reset ───────────────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      /* PingFang SC first: covers both Chinese and Latin with consistent metrics */
+      font-family: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+                   -apple-system, BlinkMacSystemFont, 'Segoe UI',
+                   Roboto, sans-serif;
+      line-height: 1.5;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding-bottom: 52px;
+      -webkit-text-size-adjust: 100%;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      font-synthesis: none;
+    }
+
+    /* ── Header ──────────────────────────────────────────────────────────── */
+    .header {
+      background: linear-gradient(135deg, var(--primary-dk), var(--primary));
+      color: #fff;
+      padding: 24px 20px 20px;
+      position: relative;
+    }
+    .header-text { text-align: center; }
+    .header h1   { font-size: 20px; font-weight: 700; letter-spacing: -.2px; }
+    .header p    { font-size: 12px; opacity: .82; margin-top: 5px; line-height: 1.5; }
+
+    /* Language toggle */
+    .lang-btn {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      background: rgba(255,255,255,.18);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,.35);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      letter-spacing: .3px;
+      transition: background .15s;
+    }
+    .lang-btn:hover { background: rgba(255,255,255,.28); }
+
+    /* ── Cards ───────────────────────────────────────────────────────────── */
+    .card {
+      background: var(--card);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      margin: 14px 16px 0;
+      padding: 16px 18px 20px;
+    }
+    .card-title {
+      font-size: 14px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .7px;
+      color: var(--primary);
+      margin-bottom: 14px;
+    }
+    /* Clickable title when usage panel is collapsed */
+    .card-title.collapsible {
+      cursor: pointer;
+      margin-bottom: 12px;
+      user-select: none;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .card-title.collapsible::after {
+      content: '▸';
+      font-size: 10px;
+      color: var(--primary);
+      opacity: .7;
+    }
+
+    /* ── Model display ───────────────────────────────────────────────────── */
+    .model-display {
+      padding: 11px 14px;
+      font-size: 15px;
+      font-weight: 600;
+      border: 1.5px solid var(--border);
+      border-radius: 8px;
+      background: var(--primary-lt);
+      color: var(--text);
+    }
+    .model-params {
+      font-weight: 400;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    /* ── Sliders ─────────────────────────────────────────────────────────── */
+    .slider-row { margin-bottom: 20px; }
+    .slider-row:last-child { margin-bottom: 0; }
+
+    .slider-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 8px;
+    }
+    .slider-label-text { font-size: 13px; color: var(--muted); }
+    .slider-value {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--primary);
+      font-variant-numeric: tabular-nums;
+      min-width: 68px;
+      text-align: right;
+    }
+
+    input[type=range] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 3px;
+      outline: none;
+      cursor: pointer;
+      background: linear-gradient(
+        to right,
+        var(--primary) var(--pct, 33%),
+        var(--border)  var(--pct, 33%)
+      );
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 22px; height: 22px;
+      border-radius: 50%;
+      background: var(--primary);
+      box-shadow: 0 1px 5px rgba(115,30,0,.40);
+      cursor: pointer;
+    }
+    input[type=range]::-moz-range-thumb {
+      width: 22px; height: 22px;
+      border-radius: 50%;
+      background: var(--primary);
+      border: none;
+      cursor: pointer;
+    }
+    .slider-range {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    /* ── Usage sub-header ────────────────────────────────────────────────── */
+    .usage-sub {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .7px;
+      color: var(--muted);
+      margin-top: 18px;
+      margin-bottom: 6px;
+    }
+
+    /* ── Daily-tokens panel ──────────────────────────────────────────────── */
+    .tokens-panel {
+      background: var(--primary-lt);
+      border: 1.5px solid var(--primary-bd);
+      border-radius: 10px;
+      padding: 13px 16px;
+    }
+    .tokens-eq   { font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+    .tokens-big  {
+      font-size: 30px;
+      font-weight: 800;
+      color: var(--primary);
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+    }
+    .tokens-unit { font-size: 14px; font-weight: 500; color: rgb(185,80,45); }
+
+    /* ── Advanced toggle ─────────────────────────────────────────────────── */
+    .adv-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 13px;
+      font-size: 13px;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+    }
+    .adv-label input[type=checkbox] {
+      width: 15px; height: 15px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+    #advSection { display: none; margin-top: 16px; }
+    #advSection.open { display: block; }
+
+    /* ── Results ─────────────────────────────────────────────────────────── */
+    .result-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    @media (max-width: 330px) { .result-grid { grid-template-columns: 1fr; } }
+
+    .result-box {
+      border-radius: 10px;
+      padding: 15px 12px;
+      text-align: center;
+    }
+    .result-box.dram {
+      background: linear-gradient(135deg, var(--dram-bg1), var(--dram-bg2));
+      border: 1px solid var(--dram-bd);
+    }
+    .result-box.ssd {
+      background: linear-gradient(135deg, var(--ssd-bg1), var(--ssd-bg2));
+      border: 1px solid var(--ssd-bd);
+    }
+    .result-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: center;
+      gap: 6px;
+      margin-bottom: 5px;
+    }
+    .result-tag {
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    .result-box.dram .result-tag { color: var(--dram-mid); }
+    .result-box.ssd  .result-tag { color: var(--ssd-mid);  }
+    .result-num {
+      font-size: 26px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.15;
+    }
+    .result-box.dram .result-num { color: var(--dram-text); }
+    .result-box.ssd  .result-num { color: var(--ssd-text);  }
+    .result-sub { font-size: 11px; opacity: .75; }
+    .result-box.dram .result-sub { color: var(--dram-mid); }
+    .result-box.ssd  .result-sub { color: var(--ssd-mid);  }
+
+    /* ── Assumption footnotes ────────────────────────────────────────────── */
+    .note-list { margin-top: 13px; }
+    .note {
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.45;
+      margin-top: 7px;
+    }
+    .note-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      margin-top: 3px;
+    }
+
+    /* ── Footer ──────────────────────────────────────────────────────────── */
+    footer {
+      text-align: center;
+      padding: 26px 20px 0;
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.85;
+    }
+    footer em { font-style: italic; color: rgb(155,53,25); font-size: 11px; }
+  </style>
+</head>
+<body>
+
+<!-- ── Header ─────────────────────────────────────────────────────────────── -->
+<header class="header">
+  <button class="lang-btn" id="langBtn" onclick="toggleLang()">EN</button>
+  <div class="header-text">
+    <h1 data-i18n="pageTitle">大模型存储需求计算器</h1>
+    <p  data-i18n="headerSub">估算大语言模型推理服务所需的 DRAM 内存与 SSD/NVMe 固存</p>
+  </div>
+</header>
+
+<!-- ── Model ──────────────────────────────────────────────────────────────── -->
+<div class="card">
+  <div class="model-display">Gemini 3 Pro<span class="model-params">&nbsp;·&nbsp;<span data-i18n="modelParams">1.5T 参数</span></span></div>
+</div>
+
+<!-- ── Daily tokens + Usage inputs ────────────────────────────────────────── -->
+<div class="card">
+  <div class="card-title" data-i18n="secTokens">每日 Token 总量</div>
+
+  <div class="tokens-panel">
+    <div>
+      <span class="tokens-big"  id="tokNum">50</span><!--
+   --><span class="tokens-unit" id="tokUnit">&nbsp;亿&nbsp;tokens/日</span>
+    </div>
+  </div>
+
+  <label class="adv-label">
+    <input type="checkbox" id="advToggle">
+    <span data-i18n="advLabel">高级用量设定</span>
+  </label>
+
+  <div id="advSection" class="open">
+    <input type="range" id="dtSlider" min="0" max="1000" value="767" style="margin-top:10px">
+    <div class="slider-range">
+      <span data-i18n="dtMin">10 亿</span>
+      <span data-i18n="dtMax">1 千万亿</span>
+    </div>
+  </div>
+
+  <div id="usageBody" style="display:none;margin-top:16px">
+    <div class="slider-row">
+      <div class="slider-label">
+        <span class="slider-label-text" data-i18n="labelDAU">日活跃用户数</span>
+        <span class="slider-value" id="dauVal">100 万</span>
+      </div>
+      <input type="range" id="dauSlider" min="0" max="1000" value="333">
+      <div class="slider-range">
+        <span data-i18n="dauMin">1 千</span>
+        <span data-i18n="dauMax">10 亿</span>
+      </div>
+    </div>
+
+    <div class="slider-row">
+      <div class="slider-label">
+        <span class="slider-label-text" data-i18n="labelRPD">每用户每日请求次数</span>
+        <span class="slider-value" id="rpdVal">5</span>
+      </div>
+      <input type="range" id="rpdSlider" min="1" max="100" value="5">
+      <div class="slider-range">
+        <span data-i18n="rpdMin">1</span>
+        <span data-i18n="rpdMax">100</span>
+      </div>
+    </div>
+
+    <div class="slider-row">
+      <div class="slider-label">
+        <span class="slider-label-text" data-i18n="labelTPR">平均每请求 Token 数</span>
+        <span class="slider-value" id="tprVal">1,000</span>
+      </div>
+      <input type="range" id="tprSlider" min="0" max="1000" value="333">
+      <div class="slider-range">
+        <span data-i18n="tprMin">100</span>
+        <span data-i18n="tprMax">10 万</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Results ────────────────────────────────────────────────────────────── -->
+<div class="card">
+  <div class="card-title" data-i18n="secResults">CPU 侧存储需求估算</div>
+  <div class="result-grid">
+    <div class="result-box dram">
+      <div class="result-header">
+        <span class="result-tag" data-i18n="dramLabel">DRAM</span>
+        <span class="result-sub" data-i18n="dramSub">主存</span>
+      </div>
+      <div class="result-num" id="dramOut">—</div>
+    </div>
+    <div class="result-box ssd">
+      <div class="result-header">
+        <span class="result-tag" data-i18n="ssdLabel">SSD/NVMe</span>
+        <span class="result-sub" data-i18n="ssdSub">固存</span>
+      </div>
+      <div class="result-num" id="ssdOut">—</div>
+    </div>
+  </div>
+  <div class="note-list">
+    <div class="note">
+      <div class="note-dot" style="background:var(--dram-bd)"></div>
+      <span data-i18n="note1">内存：KV 缓存保留 4 小时，缓存命中率 50%，请求处理窗口 10 秒</span>
+    </div>
+    <div class="note">
+      <div class="note-dot" style="background:var(--ssd-bd)"></div>
+      <span data-i18n="note2">SSD：KV 缓存保留 12 小时，缓存命中率 50%</span>
+    </div>
+    <div class="note">
+      <div class="note-dot" style="background:var(--border)"></div>
+      <span data-i18n="note3">此估算不含模型权重及训练检查点的存储需求</span>
+    </div>
+  </div>
+</div>
+
+<!-- ── Footer ─────────────────────────────────────────────────────────────── -->
+<footer>
+  <a href="https://www.research.cicc.com/s/1zTimS" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;text-underline-offset:2px"><em>越过"遗忘的边界"：模型记忆的三层框架与对应存储需求</em></a><br>
+  <a href="https://www.research.cicc.com/zh_CN/analyst?id=25940&entrance_source=search_Special_type" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;text-underline-offset:2px"><strong data-i18n="footerAuthor">韩蕊 中金公司研究部</strong></a>&nbsp;·&nbsp;<span data-i18n="footerVibed">由 Claude Code 辅助开发</span>&nbsp;·&nbsp;2026.03
+</footer>
+
+<script>
+"use strict";
+
+// ── HELPERS (must be first — used throughout) ─────────────────────────────────
+const el  = id => document.getElementById(id);
+const set = (id, v) => { el(id).textContent = v; };
+
+// ── i18n ─────────────────────────────────────────────────────────────────────
+const I18N = {
+  zh: {
+    pageTitle:    '大模型存储需求计算器',
+    headerSub:    '估算大语言模型推理服务所需的 DRAM 内存与 SSD/NVMe 固存',
+    secModel:     '模型',
+    modelParams:  '1.5T 参数',
+    secUsage:     '用量假设',
+    secUsageCollapsed: '用量假设',
+    labelDAU:     '日活跃用户数',
+    labelRPD:     '每用户每日请求次数',
+    labelTPR:     '平均每请求 Token 数',
+    dauMin: '1 千', dauMax: '10 亿',
+    rpdMin: '1',    rpdMax: '100',
+    tprMin: '100',  tprMax: '10 万',
+    secTokens:    '每日 Token 总量',
+    tokEq:        '日活 × 每日请求次数 × 每请求 Token 数',
+    advLabel:     '高级用量设定',
+    dtMin: '10 亿', dtMax: '1 千万亿',
+    secResults:   'CPU 侧存储需求估算',
+    dramLabel:    'DRAM', ssdLabel: 'SSD/NVMe',
+    dramSub:      '主存',
+    ssdSub:       '固存',
+    note1:  '内存：非活跃 MoE 专家权重（80% 参数驻 DRAM）+ KV 缓存（4 小时保留，命中率 50%）',
+    note2:  'SSD：KV 缓存溢出（12 小时保留，命中率 50%），不含模型权重',
+    note3:  '内存含模型权重主存需求；训练 Checkpoint 不在估算范围内',
+    footerOrg:    '中金公司研究部',
+    footerAuthor: '韩蕊 中金公司研究部',
+    footerVibed:  '由 Claude Code 辅助开发',
+    langBtn:      'EN',
+    // number formatting
+    _B: '亿', _T: '万亿', _M: '百万', _K: '千',
+    _tSuffix: ' tokens/日',
+    _dtSuffixB: ' 亿', _dtSuffixT: ' 万亿',
+  },
+  en: {
+    pageTitle:    'LLM Storage Calculator',
+    headerSub:    'Estimate DRAM & SSD requirements for LLM inference serving',
+    secModel:     'Model',
+    modelParams:  '1.5T Parameters',
+    secUsage:     'Usage Assumptions',
+    secUsageCollapsed: 'Usage Assumptions',
+    labelDAU:     'Daily Active Users',
+    labelRPD:     'Requests per User per Day',
+    labelTPR:     'Avg Tokens per Request',
+    dauMin: '1 K', dauMax: '1 B',
+    rpdMin: '1',   rpdMax: '100',
+    tprMin: '100', tprMax: '100 K',
+    secTokens:    'Daily Token Assumption',
+    tokEq:        'DAU × Requests/day × Tokens/request',
+    advLabel:     'Advanced usage inputs',
+    dtMin: '1 B',  dtMax: '1 P',
+    secResults:   'CPU-side Storage Requirements',
+    dramLabel:    'DRAM', ssdLabel: 'SSD/NVMe',
+    dramSub:      'Main memory',
+    ssdSub:       'Storage',
+    note1:  'DRAM: inactive MoE expert weights (80% of params) + KV Cache (4 h retention, 50% hit rate)',
+    note2:  'SSD: KV Cache overflow (12 h retention, 50% hit rate) — model weights excluded',
+    note3:  'DRAM includes model weight main-memory cost; training checkpoints not included',
+    footerOrg:    'CICC Research',
+    footerAuthor: 'Rui HAN, CICC Research',
+    footerVibed:  'vibed with Claude Code',
+    langBtn:      '中文',
+    _B: ' B', _T: ' T', _M: ' M', _K: ' K',
+    _tSuffix: ' tokens/day',
+    _dtSuffixB: ' B', _dtSuffixT: ' T',
+  },
+};
+
+let lang = 'zh';
+
+function applyLang() {
+  const L = I18N[lang];
+  document.documentElement.lang = lang;
+  document.title = L.pageTitle;
+  document.getElementById('langBtn').textContent = L.langBtn;
+  document.querySelectorAll('[data-i18n]').forEach(node => {
+    const key = node.getAttribute('data-i18n');
+    if (key in L) node.textContent = L[key];
+  });
+  syncCollapse();   // re-apply collapse state (may override usageTitle text)
+  update();
+}
+
+function toggleLang() {
+  lang = (lang === 'zh') ? 'en' : 'zh';
+  applyLang();
+}
+
+// ── CONFIG ───────────────────────────────────────────────────────────────────
+// Adjust these constants to fine-tune the model. See formulas.md for derivation.
+const CFG = {
+  // KV Cache parameters
+  t_window_s:      10,    // avg processing window per request (seconds)
+  dram_window_h:    4,    // DRAM KV Cache retention window (hours)
+  ssd_window_h:    12,    // SSD KV Cache retention window (hours)
+  kv_hit_rate:   0.50,    // KV Cache hit/reuse rate
+  bytes_per_el:     2,    // KV Cache precision: FP16 = 2 bytes
+
+  // Model weight DRAM parameters — Gemini 3 Pro (report p.16)
+  total_params:  1.5e12,  // 1.5T total model parameters
+  moe_dram_frac:  0.80,   // 80% inactive MoE experts offloaded to DRAM
+                          // (20% active = 10% router + 10% active experts)
+  decode_ratio:   0.10,   // decode throughput fraction (report p.16)
+  per_replica_tps: 100,   // serving throughput per replica, tokens/s (report p.16)
+  bytes_per_param:   2,   // model weight precision: FP16 = 2 bytes
+};
+
+// ── MODEL ARCHITECTURE PARAMETERS (Gemini 3 Pro) ─────────────────────────────
+// Source: CICC report p.7 & p.16 — L=96, H=14000, 1.5T params
+const GEMINI = { L: 96, H: 14000 };
+
+// ── SCALE MAPPINGS ───────────────────────────────────────────────────────────
+// DAU:  slider 0–1000 → 10^3  to 10^9   (1 K  to 1 B users)
+// TPR:  slider 0–1000 → 10^2  to 10^5   (100  to 100 K tokens)
+// DT:   slider 0–1000 → 10^9  to 10^15  (1 B  to 1 P tokens/day)
+const logMap    = (v, lo, hi) => Math.pow(10, lo + (v / 1000) * (hi - lo));
+const sliderToDAU = v => logMap(v, 3, 9);
+const sliderToTPR = v => logMap(v, 2, 5);
+const sliderToDT  = v => logMap(v, 9, 15);
+const dtToSlider  = t => Math.max(0, Math.min(1000,
+  (Math.log10(Math.max(1e9, t)) - 9) / 6 * 1000));
+
+// ── FORMAT HELPERS ───────────────────────────────────────────────────────────
+function fmtCount(n) {
+  // Human-readable count — language-aware
+  const L = I18N[lang];
+  if (lang === 'zh') {
+    if (n >= 1e8) return (n / 1e8).toPrecision(3) + ' 亿';
+    if (n >= 1e4) return (n / 1e4).toPrecision(3) + ' 万';
+    if (n >= 1e3) return (n / 1e3).toPrecision(3) + ' 千';
+    return Math.round(n).toString();
+  }
+  if (n >= 1e9) return (n / 1e9).toPrecision(3) + ' B';
+  if (n >= 1e6) return (n / 1e6).toPrecision(3) + ' M';
+  if (n >= 1e3) return (n / 1e3).toPrecision(3) + ' K';
+  return Math.round(n).toString();
+}
+
+function fmtBytes(b) {
+  const U = ['B','KB','MB','GB','TB','PB','EB'];
+  let i = 0;
+  while (b >= 1000 && i < U.length - 1) { b /= 1000; i++; }
+  const s = b < 10 ? b.toFixed(2) : b < 100 ? b.toFixed(1) : b.toFixed(0);
+  return s + '\u202f' + U[i];
+}
+
+function fmtTokens(t) {
+  // Returns {n, u} for the big display
+  const L = I18N[lang];
+  const suf = L._tSuffix;
+  if (lang === 'zh') {
+    if (t >= 1e12) return { n: (t/1e12).toPrecision(3), u: '\u00a0万亿' + suf };
+    if (t >= 1e8)  return { n: (t/1e8) .toPrecision(3), u: '\u00a0亿'   + suf };
+    if (t >= 1e4)  return { n: (t/1e4) .toPrecision(3), u: '\u00a0万'   + suf };
+    return { n: t.toFixed(0), u: suf };
+  }
+  if (t >= 1e15) return { n: (t/1e15).toPrecision(3), u: '\u00a0P\u00a0tokens/day' };
+  if (t >= 1e12) return { n: (t/1e12).toPrecision(3), u: '\u00a0T\u00a0tokens/day' };
+  if (t >= 1e9)  return { n: (t/1e9) .toPrecision(3), u: '\u00a0B\u00a0tokens/day' };
+  if (t >= 1e6)  return { n: (t/1e6) .toPrecision(3), u: '\u00a0M\u00a0tokens/day' };
+  return { n: t.toFixed(0), u: '\u00a0tokens/day' };
+}
+
+function fmtDtSlider(t) {
+  // Compact label for direct-token slider value
+  const L = I18N[lang];
+  if (lang === 'zh') {
+    if (t >= 1e12) return (t/1e12).toPrecision(3) + ' 万亿';
+    if (t >= 1e8)  return (t/1e8) .toPrecision(3) + ' 亿';
+    return (t/1e4).toPrecision(3) + ' 万';
+  }
+  if (t >= 1e15) return (t/1e15).toPrecision(3) + ' P';
+  if (t >= 1e12) return (t/1e12).toPrecision(3) + ' T';
+  if (t >= 1e9)  return (t/1e9) .toPrecision(3) + ' B';
+  return (t/1e6).toPrecision(3) + ' M';
+}
+
+// ── CORE FORMULA ─────────────────────────────────────────────────────────────
+// See formulas.md for full derivation and validation against the CICC report.
+//
+// DRAM has two components:
+//   1. DRAM_model: inactive MoE expert weights offloaded from HBM to DRAM
+//      Formula: n_replicas × total_params × moe_dram_frac × bytes_per_param
+//      where n_replicas = T_daily × decode_ratio / (86400 × per_replica_tps)
+//   2. DRAM_KV: KV Cache offloaded from HBM to DRAM
+//      Formula: KV_active × (dram_window_h/24) × (1 − kv_hit_rate)
+//
+// Validation at 40T tokens/day (Gemini 3 Pro):
+//   n_replicas  ≈ 463,000  (report: 46.3万 ✓)
+//   DRAM_model  ≈ 1,111 PB (report: 960 PB — gap is report rounding 1.389→1.2 EB)
+//   DRAM_KV     ≈ 2 PB     (report: 2 PB ✓)
+//   SSD         ≈ 6 PB     (report: 6 PB ✓)
+function compute(T_daily) {
+  // ── KV Cache component ──────────────────────────────────────────────────
+  const T_inf   = T_daily * CFG.t_window_s / 86400;
+  const KV      = 2 * T_inf * GEMINI.L * GEMINI.H * CFG.bytes_per_el;
+  const miss    = 1 - CFG.kv_hit_rate;
+  const DRAM_kv = KV * (CFG.dram_window_h / 24) * miss;
+  const SSD     = KV * (CFG.ssd_window_h  / 24) * miss;
+
+  // ── Model weight component (dominant term) ───────────────────────────────
+  const n_rep      = Math.max(1, T_daily * CFG.decode_ratio
+                                 / (86400 * CFG.per_replica_tps));
+  const DRAM_model = n_rep * CFG.total_params * CFG.moe_dram_frac
+                           * CFG.bytes_per_param;
+
+  return { DRAM: DRAM_model + DRAM_kv, SSD };
+}
+
+// ── SLIDER TRACK FILL ────────────────────────────────────────────────────────
+function setFill(slider) {
+  const pct = ((+slider.value - +slider.min) / (+slider.max - +slider.min) * 100)
+              .toFixed(1) + '%';
+  slider.style.setProperty('--pct', pct);
+}
+
+// ── STATE ────────────────────────────────────────────────────────────────────
+let useOverride = true;
+
+function getT() {
+  if (useOverride) return sliderToDT(+el('dtSlider').value);
+  return sliderToDAU(+el('dauSlider').value)
+       * +el('rpdSlider').value
+       * sliderToTPR(+el('tprSlider').value);
+}
+
+// ── USAGE PANEL TOGGLE ───────────────────────────────────────────────────────
+function syncCollapse() {
+  const body = el('usageBody');
+  const adv  = el('advSection');
+  if (useOverride) {
+    // simple mode: show DT slider, hide three bars
+    adv.classList.add('open');
+    body.style.display = 'none';
+  } else {
+    // advanced mode: hide DT slider, show three bars
+    adv.classList.remove('open');
+    body.style.display = '';
+  }
+}
+
+// ── UPDATE ───────────────────────────────────────────────────────────────────
+function update() {
+  const dau = sliderToDAU(+el('dauSlider').value);
+  const rpd = +el('rpdSlider').value;
+  const tpr = sliderToTPR(+el('tprSlider').value);
+
+  set('dauVal', fmtCount(dau));
+  set('rpdVal', rpd);
+  set('tprVal', fmtCount(tpr));
+
+  ['dauSlider','rpdSlider','tprSlider','dtSlider'].forEach(id => setFill(el(id)));
+
+
+  const T  = getT();
+  const tf = fmtTokens(T);
+  set('tokNum',  tf.n);
+  set('tokUnit', tf.u);
+
+  const { DRAM, SSD } = compute(T);
+  set('dramOut', fmtBytes(DRAM));
+  set('ssdOut',  fmtBytes(SSD));
+}
+
+// ── EVENTS ───────────────────────────────────────────────────────────────────
+['dauSlider','rpdSlider','tprSlider','dtSlider'].forEach(id => {
+  el(id).addEventListener('input', update);
+});
+
+el('advToggle').addEventListener('change', function () {
+  useOverride = !this.checked;   // checked = advanced (three bars); unchecked = simple (DT slider)
+  if (useOverride) {
+    // switching back to simple: reset DT slider to default (40T tokens/day)
+    el('dtSlider').value = 767;
+    setFill(el('dtSlider'));
+  }
+  syncCollapse();
+  update();
+});
+
+// ── INIT ─────────────────────────────────────────────────────────────────────
+applyLang();   // sets all data-i18n strings + calls update()
+</script>
+</body>
+</html>
